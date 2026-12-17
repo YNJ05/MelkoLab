@@ -1,0 +1,29 @@
+name: API CI
+
+on: [push, pull_request]
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build image
+        run: docker build -t melkolab:local .
+      - name: Create kind cluster
+        uses: helm/kind-action@v1
+        with:
+          cluster_name: melkolab
+      - name: Deploy API
+        run: |
+          kind load docker-image melkolab:local --name melkolab
+          kubectl apply -f k8s/
+          kubectl rollout status deployment/melkolab --timeout=120s
+      - name: Test API
+        run: |
+          kubectl port-forward service/melkolab 8080:80 &
+          trap 'kill "$!"' EXIT
+          curl -fsS --retry 10 --retry-connrefused --retry-delay 1 http://127.0.0.1:8080/readyz
+          python3 -m unittest -v
